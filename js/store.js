@@ -19,10 +19,32 @@ function load() {
   }
 }
 
-function save({ changed = true } = {}) {
-  if (changed) changeCount++;
+// Caches the app can always download again; cleared if the phone's storage for
+// this site fills up, to make room for the collection itself.
+const REBUILDABLE = ["mtg-card-names", "mtg-token-names", "mtg-flavor-names", "mtg-bracket-lists", "mtg-bracket-lists-v2", "mtg-copy-limits"];
+
+function writeCollection() {
   localStorage.setItem(KEY, JSON.stringify(data));
   localStorage.setItem(KEY + "-changes", String(changeCount));
+}
+
+function save({ changed = true } = {}) {
+  if (changed) changeCount++;
+  try {
+    writeCollection();
+  } catch (err) {
+    if (err?.name !== "QuotaExceededError") throw err;
+    REBUILDABLE.forEach((k) => localStorage.removeItem(k));
+    try {
+      writeCollection();
+    } catch {
+      // Still too big: keep working from memory; GitHub sync still saves everything.
+      throw Object.assign(new Error("This phone's storage for the app is full. Your cards are safe in GitHub; tap the sync pill to save recent changes."), { storageFull: true });
+    } finally {
+      listeners.forEach((fn) => fn());
+    }
+    return;
+  }
   listeners.forEach((fn) => fn());
 }
 

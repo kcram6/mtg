@@ -27,17 +27,31 @@ async function githubError(res) {
   return Object.assign(new Error(message), { status: res.status });
 }
 
+// Give up on a GitHub request after 30 seconds so a stalled connection can't
+// leave the app stuck on "Syncing".
+const TIMEOUT_MS = 30000;
+
 async function gh(settings, method, path, body) {
-  const res = await fetch(`https://api.github.com/repos/${settings.githubRepo}${path}`, {
-    method,
-    cache: "no-store",
-    headers: {
-      Authorization: `Bearer ${settings.githubToken}`,
-      Accept: "application/vnd.github+json",
-      "X-GitHub-Api-Version": "2022-11-28",
-    },
-    body: body && JSON.stringify(body),
-  });
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), TIMEOUT_MS);
+  let res;
+  try {
+    res = await fetch(`https://api.github.com/repos/${settings.githubRepo}${path}`, {
+      method,
+      cache: "no-store",
+      signal: abort.signal,
+      headers: {
+        Authorization: `Bearer ${settings.githubToken}`,
+        Accept: "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+      },
+      body: body && JSON.stringify(body),
+    });
+  } catch (err) {
+    throw new Error(err.name === "AbortError" ? "GitHub didn't answer within 30 seconds. Check your connection; sync will retry." : `Couldn't reach GitHub (${err.message}). Sync will retry.`);
+  } finally {
+    clearTimeout(timer);
+  }
   if (!res.ok) throw await githubError(res);
   return res.json();
 }

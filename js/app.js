@@ -1839,6 +1839,18 @@ $("#deck-wishlist").addEventListener("click", async (e) => {
 // ---------- Life counter ----------
 initGame({ icon, esc, toast, onLogged: () => openDeckId && renderDeckPage() });
 
+// ---------- Errors ----------
+// Show unexpected errors instead of failing silently (buttons "doing nothing").
+function reportError(err) {
+  const message = err?.message ?? String(err ?? "Unknown error");
+  console.error(err);
+  try {
+    toast(`Something went wrong: ${message}`, "alert", 8000);
+  } catch {}
+}
+window.addEventListener("error", (e) => reportError(e.error ?? e.message));
+window.addEventListener("unhandledrejection", (e) => reportError(e.reason));
+
 // ---------- Start ----------
 if (restoredFromLink) setTimeout(() => toast("Settings restored from your setup link"), 300);
 renderRecent();
