@@ -163,6 +163,7 @@
           <button data-tab="wishlist" role="tab"><svg class="icon"><use href="#i-bookmark"/></svg>Wishlist <span id="wish-count" class="seg-count"></span></button>
           <button data-tab="games" role="tab"><svg class="icon"><use href="#i-trophy"/></svg>Games</button>
         </div>
+        <div id="deck-cuts"></div>
         <div id="deck-upgrades"></div>
         <div id="deck-wishlist" hidden></div>
         <div id="deck-games" hidden></div>
@@ -283,6 +284,14 @@
       </label>
       <button class="btn primary big full">Save game</button>
     </form>
+  </dialog>
+
+  <dialog id="swap-dialog" class="sheet">
+    <header>
+      <h2 id="swap-title">Swap in…</h2>
+      <button class="btn icon-only ghost" data-close aria-label="Close"><svg class="icon"><use href="#i-x"/></svg></button>
+    </header>
+    <div id="swap-body"></div>
   </dialog>
 
   <dialog id="import-dialog" class="sheet">

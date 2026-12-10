@@ -67,6 +67,7 @@ Then open http://localhost:8000. The camera works on `localhost`. On a phone you
 - [x] Decks: choose a deck (or Extras) before scanning, move cards, rename/delete decks
 - [x] Card types and mana values, with type filters and a mana curve per deck
 - [x] Commanders: mark a deck's commander (or two partners), see its color identity, flag cards outside it
+- [x] Swap-out list: mark cards as next to cut, then "Swap in" an upgrade for one (owned cards swap now; wished-for cards swap automatically when they arrive)
 - [x] Unused gems: valuable or popular cards in no deck, with sell value and which decks they fit
 - [x] Decklist import: paste a Moxfield/Archidekt/MTGO list; moves owned cards in and builds a buy list (TCGplayer Mass Entry)
 - [x] Life counter (Play tab): 2-4 players, commander damage, poison, commander tax, monarch, initiative; logs results to your decks

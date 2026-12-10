@@ -522,6 +522,15 @@ function refreshLists() {
   if ($("#view-collection").classList.contains("active")) renderCollection();
 }
 
+// Cards in a deck can be marked as next to swap out.
+function cutButton(entries) {
+  if (!store.getDeck(entries[0].deck_id) || entries.some((e) => store.isCommander(e))) return "";
+  const isCut = entries.some((e) => e.cut);
+  return `<div class="detail-commander">
+    <button class="btn ${isCut ? "on" : ""}" data-act="cut">${icon("swap")}${isCut ? "On the swap-out list (tap to keep)" : "Mark to swap out"}</button>
+  </div>`;
+}
+
 // Legendary cards in a deck can be made its commander.
 function commanderButton(entries, card) {
   const deckId = entries[0].deck_id;
@@ -553,10 +562,11 @@ function renderDetail() {
           <div><small>Normal</small><strong>${normal ? `$${normal}` : "—"}</strong></div>
           <div><small>Foil</small><strong>${foilPrice ? `$${foilPrice}` : "—"}</strong></div>
         </div>
-        <div class="tags">${entries.some((e) => store.isCommander(e)) ? `<span class="tag commander">${icon("crown")}Commander</span>` : ""}${deckIds.map((id) => deckTag(id)).join("")}</div>
+        <div class="tags">${entries.some((e) => e.cut) ? `<span class="tag cut">${icon("swap")}Swap out</span>` : ""}${entries.some((e) => store.isCommander(e)) ? `<span class="tag commander">${icon("crown")}Commander</span>` : ""}${deckIds.map((id) => deckTag(id)).join("")}</div>
       </div>
     </div>
     ${commanderButton(entries, card)}
+    ${cutButton(entries)}
     <div class="detail-actions">
       <button class="btn" data-act="move">${icon("swords")}Move</button>
       <button class="btn" data-act="printing">${icon("swap")}Printing</button>
@@ -609,6 +619,10 @@ $("#card-detail").addEventListener("click", async (e) => {
       renderDetail();
       refreshLists();
     });
+  } else if (btn.dataset.act === "cut") {
+    const isCut = entries.some((e) => e.cut);
+    store.setCut(detailIds, !isCut);
+    toast(isCut ? `${card.name} stays in the deck` : `${card.name} is on the swap-out list`, isCut ? "check" : "swap");
   } else if (btn.dataset.act === "commander") {
     const current = entries.find((e) => store.isCommander(e));
     const target = current ?? entries[0];
@@ -861,6 +875,7 @@ function renderCollection() {
           <div class="meta">${esc(r.card.set_name)} #${esc(r.card.collector_number)} · ${esc(r.card.rarity)}</div>
           <div class="tags">
             ${r.commander ? `<span class="tag commander">${icon("crown")}Commander</span>` : ""}
+            ${r.entryIds.some((id) => store.getEntry(id)?.cut) ? `<span class="tag cut">${icon("swap")}Swap out</span>` : ""}
             ${place === "all" ? deckTag(r.deckId) : ""}
             ${r.foil ? `<span class="tag foil">${icon("sparkle")}Foil</span>` : ""}
             ${scryfall.bracketListsIfLoaded()?.gameChangers.has(r.card.name) ? `<span class="tag gc">Game Changer</span>` : ""}
@@ -1041,6 +1056,7 @@ function renderDeckPage() {
   $("#deck-wishlist").hidden = deckTab !== "wishlist";
   $("#deck-games").hidden = deckTab !== "games";
   renderRecordBar(deck);
+  renderCuts(deck);
   renderDupes(deck);
   renderRating(deck);
   if (deckTab === "upgrades") renderUpgrades(deck);
@@ -1303,7 +1319,8 @@ function renderPreview() {
       ${faces.map((f) => `${faces.length > 1 ? `<div class="oracle-face">${esc(f.name)}</div>` : ""}<p>${rulesText(f.oracle_text)}</p>${f.power ? `<p class="pt">${esc(f.power)}/${esc(f.toughness)}</p>` : f.loyalty ? `<p class="pt">Loyalty ${esc(f.loyalty)}</p>` : ""}`).join("")}
     </div>
     <div class="detail-actions">
-      ${owned && !inDeck ? `<button class="btn primary" data-pv="move">${icon("swords")}Move here</button>` : ""}
+      ${inDeck ? "" : `<button class="btn primary" data-pv="swap">${icon("swap")}Swap in</button>`}
+      ${owned && !inDeck ? `<button class="btn" data-pv="move">${icon("swords")}Move here</button>` : ""}
       ${inDeck ? "" : `<button class="btn ${wished ? "on" : ""}" data-pv="wish">${icon("bookmark")}${wished ? "On wishlist" : "Wishlist"}</button>`}
       ${rec.tcgplayer_url ? `<a class="btn" href="${esc(rec.tcgplayer_url)}" target="_blank" rel="noopener">${icon("external")}TCGplayer</a>` : ""}
       <a class="btn" href="https://edhrec.com/cards/${edhrec.slug(c.name)}" target="_blank" rel="noopener">${icon("external")}EDHREC</a>
@@ -1319,7 +1336,9 @@ $("#card-detail").addEventListener(
     if (!btn) return;
     e.stopImmediatePropagation(); // not an owned-card action
     const { card, deckId } = preview;
-    if (btn.dataset.pv === "move") {
+    if (btn.dataset.pv === "swap") {
+      return openSwap(deckId, card);
+    } else if (btn.dataset.pv === "move") {
       moveOwnedHere(card.name, deckId);
     } else if (btn.dataset.pv === "wish") {
       if (store.onWishlist(deckId, card.name)) store.removeFromWishlist(deckId, card.name);
@@ -1332,6 +1351,94 @@ $("#card-detail").addEventListener(
   },
   true, // capture: runs before the owned-card handler
 );
+
+// ---------- Swap-out list & swapping ----------
+// Mark cards as next to cut; then "Swap in" an upgrade for one of them.
+function renderCuts(deck) {
+  const el = $("#deck-cuts");
+  if (deckTab === "games") return (el.innerHTML = "");
+  const cuts = store.getCutList(deck.id);
+  el.innerHTML = cuts.length
+    ? `<div class="cuts">
+        <div class="cuts-head">${icon("swap")}<strong>Swap-out list</strong><small>${cuts.length} card${cuts.length === 1 ? "" : "s"}</small></div>
+        <ul class="cut-list">${cuts
+          .map(
+            ({ entry, card }) => `<li data-entry="${entry.id}">
+              <img src="${esc(card.image_small)}" alt="" loading="lazy">
+              <div class="c-info"><div>${esc(card.name)}</div><small>${esc(store.cardType(card))} · ${money(store.unitPrice(card, entry.foil))}</small></div>
+              <button class="btn sm" data-keep="${entry.id}">${icon("check")}Keep</button>
+            </li>`,
+          )
+          .join("")}</ul>
+      </div>`
+    : deckTab === "upgrades"
+      ? `<p class="cuts-hint">${icon("swap")}<span>Tip: open a card in <strong>View cards</strong> and tap <strong>Mark to swap out</strong> to build a list of cards to replace. Then use <strong>Swap in</strong> on an upgrade.</span></p>`
+      : "";
+}
+
+$("#deck-cuts").addEventListener("click", (e) => {
+  const keep = e.target.closest("[data-keep]");
+  if (keep) {
+    store.setCut([keep.dataset.keep], false);
+    return renderDeckPage();
+  }
+  const row = e.target.closest("[data-entry]");
+  if (row) openCardDetail([row.dataset.entry]);
+});
+
+// Pick which deck card a new card replaces. `card` is a Scryfall card (from
+// suggestions) or a stored record (from the wishlist).
+let swapFor = null;
+function openSwap(deckId, card) {
+  swapFor = { deckId, card };
+  const cuts = store.getCutList(deckId);
+  const cutIds = new Set(cuts.map((c) => c.entry.id));
+  const commanderIds = new Set(store.getCommanders(deckId).map((c) => c.entry.id));
+  const others = store
+    .getCollection(deckId)
+    .rows.filter((r) => !r.commander)
+    .flatMap((r) => r.entryIds.filter((id) => !cutIds.has(id) && !commanderIds.has(id)).slice(0, 1).map((id) => ({ entry: store.getEntry(id), card: r.card })))
+    .sort((a, b) => a.card.name.localeCompare(b.card.name));
+  const option = ({ entry, card: c }) => `<li><button data-out="${entry.id}">
+      <img src="${esc(c.image_small)}" alt="">
+      <span class="opt-name">${esc(c.name)}</span>
+      <span class="opt-count">${money(store.unitPrice(c, entry.foil))}</span>
+    </button></li>`;
+  const owned = ownedSummary(card.name, deckId);
+  $("#swap-title").textContent = `Swap in ${card.name.split(" // ")[0]} for…`;
+  $("#swap-body").innerHTML = `
+    <p class="swap-note">${owned ? `You own it (${esc(owned.label.replace(/^You own /, ""))}), so the swap happens now. The card that goes out moves to Extras.` : "You don't own it yet, so it goes on the wishlist. The card you pick comes out automatically when you scan or move the new one in."}</p>
+    ${cuts.length ? `<h2>Swap-out list</h2><ul class="options">${cuts.map(option).join("")}</ul>` : ""}
+    <details ${cuts.length ? "" : "open"}><summary>${cuts.length ? "Another card in the deck" : "Pick a card from the deck"} (${others.length})</summary><ul class="options">${others.map(option).join("")}</ul></details>`;
+  $("#swap-dialog").showModal();
+}
+
+$("#swap-body").addEventListener("click", (e) => {
+  const btn = e.target.closest("[data-out]");
+  if (!btn) return;
+  const { deckId, card } = swapFor;
+  const outEntry = store.getEntry(btn.dataset.out);
+  const outName = store.getCard(outEntry.scryfall_id).name;
+  $("#swap-dialog").close();
+  if (ownedSummary(card.name, deckId)) {
+    moveOwnedHere(card.name, deckId);
+    store.moveCopies([outEntry.id], null);
+    toast(`Swapped: ${card.name.split(" // ")[0]} in, ${outName} out to Extras`, "swap", 4500);
+  } else {
+    if (store.onWishlist(deckId, card.name)) store.setWishlistReplaces(deckId, card.name, outName);
+    else store.addToWishlist(deckId, card, 1, { replaces: outName });
+    store.setCut([outEntry.id], true);
+    toast(`${card.name.split(" // ")[0]} is on the wishlist. ${outName} comes out when it arrives.`, "bookmark", 5000);
+  }
+  if ($("#card-dialog").open) $("#card-dialog").close();
+  renderDeckPage();
+});
+
+// Tell the user when a wished-for upgrade arrived and swapped a card out.
+store.onChange(() => {
+  const swaps = store.takeAutoSwaps();
+  if (swaps.length) toast(swaps.map((x) => `${x.in.split(" // ")[0]} is in: ${x.out} moved out of ${x.deck} to Extras`).join(" · "), "swap", 6000);
+});
 
 // ---------- Wins & losses ----------
 const pctText = (x) => (x == null ? "—" : `${Math.round(x * 100)}%`);
@@ -1569,6 +1676,7 @@ async function renderUpgrades(deck) {
                   <div class="price">${money(rec ? store.unitPrice(rec, false) : null)}</div>
                   <div class="actions">
                     ${owned ? `<button class="btn sm primary" data-move-here>${icon("swords")}Move here</button>` : ""}
+                    <button class="btn sm" data-swap-in>${icon("swap")}Swap in</button>
                     <button class="btn sm ${wished ? "on" : ""}" data-wish>${icon("bookmark")}${wished ? "On wishlist" : "Wishlist"}</button>
                     ${rec?.tcgplayer_url ? `<a class="btn sm" href="${esc(rec.tcgplayer_url)}" target="_blank" rel="noopener">${icon("external")}TCGplayer</a>` : ""}
                   </div>
@@ -1599,6 +1707,10 @@ $("#deck-upgrades").addEventListener("click", (e) => {
   if (!row) return;
   const name = row.dataset.name;
   if (!e.target.closest("button, a")) return openCardPreview(row.dataset.id, deckId);
+  if (e.target.closest("[data-swap-in]")) {
+    const card = recDetails.get(row.dataset.id);
+    return card && openSwap(deckId, card);
+  }
   if (e.target.closest("[data-move-here]")) {
     moveOwnedHere(name, deckId);
   } else if (e.target.closest("[data-wish]")) {
@@ -1654,12 +1766,16 @@ function renderWishlist(deck) {
                   <div class="info">
                     <div class="name">${qtyOf(w) > 1 ? `<span class="qty">${qtyOf(w)}×</span>` : ""}${esc(w.name)}</div>
                     <div class="meta">${manaCost(w.mana_cost)} ${esc(w.type_line)}</div>
-                    <div class="tags">${owned ? `<span class="tag owned">${icon("check")}${esc(owned.label)}</span>` : ""}</div>
+                    <div class="tags">
+                      ${w.replaces ? `<span class="tag cut">${icon("swap")}Replaces ${esc(w.replaces)}</span>` : ""}
+                      ${owned ? `<span class="tag owned">${icon("check")}${esc(owned.label)}</span>` : ""}
+                    </div>
                   </div>
                   <div class="price">${money(store.unitPrice(w, false))}${qtyOf(w) > 1 ? `<small>${money((store.unitPrice(w, false) ?? 0) * qtyOf(w))}</small>` : ""}</div>
                   <div class="actions">
                     ${owned ? `<button class="btn sm primary" data-move-here>${icon("swords")}Move here</button>` : ""}
                     ${w.tcgplayer_url ? `<a class="btn sm" href="${esc(w.tcgplayer_url)}" target="_blank" rel="noopener">${icon("external")}TCGplayer</a>` : ""}
+                    <button class="btn sm" data-swap-in>${icon("swap")}${w.replaces ? "Change swap" : "Swap in"}</button>
                     <button class="btn sm" data-unwish>${icon("x")}Remove</button>
                   </div>
                 </li>`;
@@ -1710,6 +1826,10 @@ $("#deck-wishlist").addEventListener("click", async (e) => {
   const row = e.target.closest("li[data-name]");
   if (!row) return;
   if (!e.target.closest("button, a")) return openCardPreview(row.dataset.id, deckId);
+  if (e.target.closest("[data-swap-in]")) {
+    const item = store.getWishlist(deckId).find((w) => w.name === row.dataset.name);
+    return item && openSwap(deckId, item);
+  }
   if (e.target.closest("[data-move-here]")) moveOwnedHere(row.dataset.name, deckId);
   else if (e.target.closest("[data-unwish]")) store.removeFromWishlist(deckId, row.dataset.name);
   else return;

@@ -70,9 +70,29 @@ export function changePrinting(inventoryIds, scryfallCard) {
 }
 
 export const setFoil = (inventoryId, foil) => updateEntries([inventoryId], { foil });
+// Moving a copy clears its swap-out mark (the mark is about its old deck).
 export function moveCopies(inventoryIds, deckId) {
   for (const e of data.inventory) if (inventoryIds.includes(e.id)) fulfillWishlist(deckId, data.cards[e.scryfall_id].name);
-  updateEntries(inventoryIds, { deck_id: deckId });
+  updateEntries(inventoryIds, { deck_id: deckId, cut: false });
+}
+
+// ---------- Swap-out list ----------
+// Cards marked as next to cut from their deck, so an upgrade can replace one.
+export const setCut = (inventoryIds, cut) => updateEntries(inventoryIds, { cut });
+
+export const getCutList = (deckId) =>
+  data.inventory
+    .filter((e) => e.deck_id === deckId && e.cut)
+    .map((entry) => ({ entry, card: data.cards[entry.scryfall_id] }))
+    .sort((a, b) => a.card.name.localeCompare(b.card.name));
+
+// Swaps done automatically when a wished-for upgrade arrived ("Sol Ring out,
+// Mana Vault in"); the app reads and clears them to tell you.
+let autoSwaps = [];
+export function takeAutoSwaps() {
+  const swaps = autoSwaps;
+  autoSwaps = [];
+  return swaps;
 }
 
 export function updatePrices(scryfallCards) {
@@ -155,9 +175,10 @@ const sameName = (a, b) => a.split(" // ")[0].toLowerCase() === b.split(" // ")[
 export const getWishlist = (deckId) => getDeck(deckId)?.wishlist ?? [];
 export const onWishlist = (deckId, name) => getWishlist(deckId).some((w) => sameName(w.name, name));
 
-export function addToWishlist(deckId, scryfallCard, qty = 1) {
+// `replaces`: name of the deck card this one will swap out when it arrives.
+export function addToWishlist(deckId, scryfallCard, qty = 1, { replaces = null } = {}) {
   const deck = getDeck(deckId);
-  const item = { ...toCardRecord(scryfallCard), qty, added_at: now() };
+  const item = { ...toCardRecord(scryfallCard), qty, replaces, added_at: now() };
   deck.wishlist = getWishlist(deckId).filter((w) => !sameName(w.name, item.name)).concat(item);
   deck.updated_at = now();
   save();
@@ -171,6 +192,14 @@ export function removeFromWishlist(deckId, name) {
 }
 
 // Getting a copy into the deck crosses one off (an item wanted 3× drops to 2×).
+export function setWishlistReplaces(deckId, name, replaces) {
+  const item = getWishlist(deckId).find((w) => sameName(w.name, name));
+  if (!item) return;
+  item.replaces = replaces;
+  getDeck(deckId).updated_at = now();
+  save();
+}
+
 function fulfillWishlist(deckId, name) {
   const deck = getDeck(deckId);
   const item = deck?.wishlist?.find((w) => sameName(w.name, name));
@@ -178,6 +207,16 @@ function fulfillWishlist(deckId, name) {
   item.qty = (item.qty ?? 1) - 1;
   if (item.qty <= 0) deck.wishlist = deck.wishlist.filter((w) => w !== item);
   deck.updated_at = now();
+  // The upgrade arrived: take out the card it was meant to replace.
+  if (item.replaces) {
+    const out =
+      data.inventory.find((e) => e.deck_id === deckId && e.cut && sameName(data.cards[e.scryfall_id].name, item.replaces)) ??
+      data.inventory.find((e) => e.deck_id === deckId && sameName(data.cards[e.scryfall_id].name, item.replaces));
+    if (out) {
+      Object.assign(out, { deck_id: null, cut: false, updated_at: now() });
+      autoSwaps.push({ deck: deck.name, out: item.replaces, in: name });
+    }
+  }
 }
 
 // Your copies of a card anywhere in the collection (any printing).
