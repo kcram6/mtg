@@ -8,6 +8,7 @@ import { resetClient } from "./ai.js";
 import * as edhrec from "./edhrec.js";
 import { estimateBracket, BRACKETS } from "./bracket.js";
 import { parseDecklist } from "./importer.js";
+import { listPrecons, loadPrecon } from "./precons.js";
 import { initGame, renderSetup as renderPlaySetup } from "./game.js";
 
 const $ = (sel) => document.querySelector(sel);
@@ -1243,6 +1244,129 @@ $("#import-step2").addEventListener("click", (e) => {
     deckTab = "wishlist";
     renderDeckPage();
   }
+});
+
+// ---------- Precon decks ----------
+// Pick an official Commander precon -> either add all its cards as a new deck
+// (you opened the box) or compare it with your collection via the import flow.
+const preconDialog = $("#precon-dialog");
+let precons = [];
+let precon = null; // { name, code, lines: [{ ...line, card }] }
+
+async function openPrecons() {
+  precon = null;
+  $("#precon-title").textContent = "Add a precon";
+  $("#precon-step1").hidden = false;
+  $("#precon-step2").hidden = true;
+  $("#precon-q").value = "";
+  preconDialog.showModal();
+  if (precons.length) return renderPreconList();
+  $("#precon-results").innerHTML = `<li class="muted" style="padding:12px">${icon("loader", "spin")} Loading precons…</li>`;
+  try {
+    precons = await listPrecons();
+    renderPreconList();
+  } catch (err) {
+    $("#precon-results").innerHTML = `<li class="muted" style="padding:12px">${esc(err.message)}</li>`;
+  }
+}
+$("#precon-btn").addEventListener("click", openPrecons);
+
+function renderPreconList() {
+  const words = $("#precon-q").value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const hits = precons.filter((d) => words.every((w) => `${d.name} ${d.code} ${d.releaseDate.slice(0, 4)}`.toLowerCase().includes(w))).slice(0, 60);
+  $("#precon-results").innerHTML = hits.length
+    ? hits
+        .map(
+          (d) =>
+            `<li><button data-file="${esc(d.fileName)}"><span class="opt-icon">${icon("layers")}</span><span class="opt-name">${esc(d.name)}</span><span class="opt-count">${esc(d.code)} · ${d.releaseDate.slice(0, 4)}</span></button></li>`
+        )
+        .join("")
+    : `<li class="muted" style="padding:12px">No precons match</li>`;
+}
+$("#precon-q").addEventListener("input", renderPreconList);
+
+$("#precon-results").addEventListener("click", async (e) => {
+  const btn = e.target.closest("button[data-file]");
+  if (!btn) return;
+  $("#precon-step1").hidden = true;
+  $("#precon-step2").hidden = false;
+  $("#precon-step2").innerHTML = `<p class="muted" style="padding:12px">${icon("loader", "spin")} Loading the decklist…</p>`;
+  try {
+    const deck = await loadPrecon(btn.dataset.file);
+    const found = new Map((await scryfall.fetchMany([...new Set(deck.cards.map((c) => c.scryfallId).filter(Boolean))])).map((c) => [c.id, c]));
+    const missing = deck.cards.filter((c) => !found.has(c.scryfallId));
+    const byName = missing.length ? await scryfall.resolveCards(missing.map((c) => ({ qty: c.count, name: c.name, set: c.set, number: c.number }))) : [];
+    const lines = deck.cards.map((c) => ({ ...c, card: found.get(c.scryfallId) ?? byName[missing.indexOf(c)] ?? null }));
+    precon = { name: deck.name, code: deck.code, lines };
+    renderPrecon();
+  } catch (err) {
+    $("#precon-step2").innerHTML = `<p class="muted" style="padding:12px">${esc(err.message)}</p><button class="btn" data-precon-back>${icon("back")}Back</button>`;
+  }
+});
+
+function renderPrecon() {
+  const { name, code, lines } = precon;
+  const ok = lines.filter((l) => l.card);
+  const total = ok.reduce((n, l) => n + l.count, 0);
+  const priceOf = (l) => Number(l.foil ? l.card.prices?.usd_foil ?? l.card.prices?.usd : l.card.prices?.usd ?? l.card.prices?.usd_foil) || 0;
+  const value = ok.reduce((sum, l) => sum + priceOf(l) * l.count, 0);
+  const cmdrs = ok.filter((l) => l.commander);
+  const lead = cmdrs[0]?.card;
+  const art = lead && (lead.image_uris?.art_crop ?? lead.card_faces?.[0]?.image_uris?.art_crop);
+  const owned = ok.filter((l) => !isBasic(l.card) && store.ownedCopies(l.card.name).length).length;
+  const unknown = lines.filter((l) => !l.card);
+  $("#precon-title").textContent = name;
+  $("#precon-step2").innerHTML = `
+    <div class="deck-hero precon-hero">
+      ${art ? `<div class="hero-art" style="--art:url('${esc(art)}')"></div>` : ""}
+      <div class="hero-body">
+        <h1>${esc(name)}</h1>
+        <div class="hero-cmdr">${icon("crown")}${cmdrs.length ? esc(cmdrs.map((l) => l.card.name).join(" & ")) : "No commander listed"}</div>
+        <div class="hero-stats">
+          <div><strong>${total}</strong>cards</div>
+          <div><strong class="accent">${money(value)}</strong>value</div>
+          <div><strong>${esc(code)}</strong>set</div>
+        </div>
+      </div>
+    </div>
+    ${owned ? `<p class="muted precon-note">You already own ${owned} of these card${owned === 1 ? "" : "s"} (not counting basics).</p>` : ""}
+    ${unknown.length ? `<p class="muted precon-note">${icon("alert")} Couldn't find ${unknown.length}: ${esc(unknown.map((l) => l.name).join(", "))}</p>` : ""}
+    <details class="imp-group precon-list"><summary>${icon("layers")}Decklist<span class="n">${total}</span></summary>
+      <ul>${ok.map((l) => `<li><span>${l.count > 1 ? `${l.count}× ` : ""}${esc(l.card.name)}${l.commander ? " · commander" : ""}${l.foil ? " · foil" : ""}</span><small>${money(priceOf(l) || null)}</small></li>`).join("")}</ul>
+    </details>
+    <div class="precon-actions">
+      <button class="btn primary big full" data-precon-add>${icon("plus")}I opened this deck: add all ${total} cards</button>
+      <button class="btn full" data-precon-compare>${icon("download")}Building it? Compare with my collection</button>
+      <button class="btn ghost full" data-precon-back>${icon("back")}Pick a different precon</button>
+    </div>`;
+}
+
+$("#precon-step2").addEventListener("click", (e) => {
+  if (e.target.closest("[data-precon-back]")) {
+    $("#precon-title").textContent = "Add a precon";
+    $("#precon-step2").hidden = true;
+    $("#precon-step1").hidden = false;
+    return;
+  }
+  if (e.target.closest("[data-precon-compare]")) {
+    const row = (l) => `${l.count} ${l.card?.name ?? l.name}${l.set && l.number ? ` (${l.set.toUpperCase()}) ${l.number}` : ""}`;
+    const text = ["Commander", ...precon.lines.filter((l) => l.commander).map(row), "", "Deck", ...precon.lines.filter((l) => !l.commander).map(row)].join("\n");
+    preconDialog.close();
+    openImport(null);
+    $("#import-text").value = text;
+    $("#import-name").value = precon.name;
+    return;
+  }
+  if (!e.target.closest("[data-precon-add]")) return;
+  const ok = precon.lines.filter((l) => l.card);
+  const deck = store.createDeck(precon.name);
+  const items = ok.flatMap((l) => Array.from({ length: l.count }, () => ({ card: l.card, foil: l.foil, commander: l.commander })));
+  const entries = store.addCopies(items, deck.id);
+  entries.forEach((entry, i) => items[i].commander && store.setCommander(deck.id, entry.id, true));
+  preconDialog.close();
+  toast(`Added ${precon.name}: ${entries.length} cards`, "check", 4500);
+  showView("decks");
+  openDeck(deck.id);
 });
 
 // ---------- Card preview (cards you don't own yet) ----------

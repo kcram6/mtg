@@ -379,7 +379,7 @@ dialog header h2 { color: var(--text); text-transform: none; letter-spacing: 0; 
 .tag.commander { color: var(--accent); border-color: var(--accent-line); background: var(--accent-soft); font-weight: 600; }
 
 /* ---------- Decks ---------- */
-.page-head { display: flex; align-items: center; justify-content: space-between; margin: 18px 0 14px; }
+.page-head { display: flex; align-items: center; justify-content: space-between; margin: 18px 0 14px; flex-wrap: wrap; gap: 10px; }
 .page-head h1 { margin: 0; font-size: 24px; letter-spacing: -0.02em; }
 .deck-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(156px, 1fr)); gap: 12px; }
 .deck-tile {
@@ -538,7 +538,7 @@ dialog header h2 { color: var(--text); text-transform: none; letter-spacing: 0; 
 .tile-flag .icon { width: 12px; height: 12px; }
 
 /* ---------- Decklist import ---------- */
-.head-actions { display: flex; gap: 8px; }
+.head-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .import-body { padding-bottom: 8px; }
 .import-body select, .import-body input { margin-top: 6px; }
 .import-summary { padding: 16px 16px 0; display: flex; flex-direction: column; gap: 8px; }
@@ -724,3 +724,11 @@ body.playing { overflow: hidden; }
 @media (prefers-reduced-motion: reduce) {
   #success.show svg, dialog.sheet[open], #guide.busy { animation: none; }
 }
+
+/* Precon picker */
+#precon-results .opt-count { white-space: nowrap; }
+.precon-hero { margin: 4px 0 10px; }
+.precon-note { display: flex; align-items: center; gap: 6px; font-size: 13.5px; margin: 0 2px 10px; }
+.precon-note .icon { flex-shrink: 0; width: 16px; height: 16px; }
+.precon-list ul { max-height: 40vh; overflow: auto; }
+.precon-actions { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }

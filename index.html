@@ -141,6 +141,7 @@
         <div class="page-head">
           <h1>Decks</h1>
           <div class="head-actions">
+            <button id="precon-btn" class="btn sm"><svg class="icon"><use href="#i-layers"/></svg>Precon</button>
             <button id="import-btn" class="btn sm"><svg class="icon"><use href="#i-download"/></svg>Import list</button>
             <button id="new-deck-btn" class="btn sm"><svg class="icon"><use href="#i-plus"/></svg>New deck</button>
           </div>
@@ -310,6 +311,20 @@
         <button type="button" id="import-check" class="btn primary big full">Check against my collection</button>
       </div>
       <div id="import-step2" hidden></div>
+    </div>
+  </dialog>
+
+  <dialog id="precon-dialog" class="sheet">
+    <header>
+      <h2 id="precon-title">Add a precon</h2>
+      <button class="btn icon-only ghost" data-close aria-label="Close"><svg class="icon"><use href="#i-x"/></svg></button>
+    </header>
+    <div class="search-body">
+      <div id="precon-step1">
+        <label class="search"><svg class="icon"><use href="#i-search"/></svg><input id="precon-q" type="search" placeholder="Deck name or set code" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+        <ul id="precon-results" class="options"></ul>
+      </div>
+      <div id="precon-step2" hidden></div>
     </div>
   </dialog>
 

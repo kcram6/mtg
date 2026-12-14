@@ -21,7 +21,7 @@ function load() {
 
 // Caches the app can always download again; cleared if the phone's storage for
 // this site fills up, to make room for the collection itself.
-const REBUILDABLE = ["mtg-card-names", "mtg-token-names", "mtg-flavor-names", "mtg-bracket-lists", "mtg-bracket-lists-v2", "mtg-copy-limits"];
+const REBUILDABLE = ["mtg-card-names", "mtg-token-names", "mtg-flavor-names", "mtg-bracket-lists", "mtg-bracket-lists-v2", "mtg-copy-limits", "mtg-precons"];
 
 function writeCollection() {
   localStorage.setItem(KEY, JSON.stringify(data));
@@ -61,6 +61,21 @@ export function addCopy(scryfallCard, { foil = false, deckId = null } = {}) {
   fulfillWishlist(deckId, card.name);
   save();
   return entry;
+}
+
+// Many new copies at once (e.g. a whole precon) with a single save.
+// items: [{ card: scryfallCard, foil }]. Returns the new entries in order.
+export function addCopies(items, deckId = null) {
+  const t = now();
+  const entries = items.map(({ card: scryfallCard, foil = false }) => {
+    const card = toCardRecord(scryfallCard);
+    data.cards[card.scryfall_id] = card;
+    const entry = { id: crypto.randomUUID(), scryfall_id: card.scryfall_id, foil, deck_id: deckId, added_at: t, updated_at: t };
+    data.inventory.push(entry);
+    return entry;
+  });
+  save();
+  return entries;
 }
 
 // Another physical copy of the same printing, foil-ness and deck as an existing entry.
