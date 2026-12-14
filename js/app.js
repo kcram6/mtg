@@ -13,6 +13,7 @@ import { initGame, renderSetup as renderPlaySetup } from "./game.js";
 
 const $ = (sel) => document.querySelector(sel);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const PROXY_TAG = `<span class="tag proxy"><svg class="icon"><use href="#i-copy"/></svg>Proxy</span>`;
 const money = (n) => (n == null ? "—" : `$${n.toFixed(2)}`);
 const icon = (name, cls = "") => `<svg class="icon ${cls}" aria-hidden="true"><use href="#i-${name}"/></svg>`;
 
@@ -412,11 +413,12 @@ function renderRecent() {
             <div class="tags">
               ${deckTag(entry?.deck_id ?? r.deckId)}
               ${foil ? `<span class="tag foil">${icon("sparkle")}Foil</span>` : ""}
+              ${entry?.proxy ? PROXY_TAG : ""}
               ${r.exact ? "" : `<span class="tag warn">${icon("alert")}Printing guessed</span>`}
               <span class="tag">${{ ai: "AI", manual: "Manual" }[r.via] ?? "Free OCR"}</span>
             </div>
           </div>
-          <div class="price">${money(store.unitPrice(card, foil))}${r.undone ? "" : icon("chevron", "chev-right")}</div>
+          <div class="price">${entry?.proxy ? `<span class="proxy-price">Proxy</span>` : money(store.unitPrice(card, foil))}${r.undone ? "" : icon("chevron", "chev-right")}</div>
           ${r.undone ? "" : `<div class="actions">
             <button class="btn sm" data-undo="${i}">${icon("undo")}Undo</button>
             <button class="btn sm" data-plus="${i}">${icon("plus")}1 copy</button>
@@ -563,7 +565,7 @@ function renderDetail() {
           <div><small>Normal</small><strong>${normal ? `$${normal}` : "—"}</strong></div>
           <div><small>Foil</small><strong>${foilPrice ? `$${foilPrice}` : "—"}</strong></div>
         </div>
-        <div class="tags">${entries.some((e) => e.cut) ? `<span class="tag cut">${icon("swap")}Swap out</span>` : ""}${entries.some((e) => store.isCommander(e)) ? `<span class="tag commander">${icon("crown")}Commander</span>` : ""}${deckIds.map((id) => deckTag(id)).join("")}</div>
+        <div class="tags">${entries.some((e) => e.proxy) ? PROXY_TAG : ""}${entries.some((e) => e.cut) ? `<span class="tag cut">${icon("swap")}Swap out</span>` : ""}${entries.some((e) => store.isCommander(e)) ? `<span class="tag commander">${icon("crown")}Commander</span>` : ""}${deckIds.map((id) => deckTag(id)).join("")}</div>
       </div>
     </div>
     ${commanderButton(entries, card)}
@@ -581,9 +583,12 @@ function renderDetail() {
           (e, i) => `<li>
             <div class="copy-info">
               <span>Copy ${i + 1}</span>
-              <small>${esc(deckLabel(e.deck_id))} · added ${new Date(e.added_at).toLocaleDateString()} · ${money(store.unitPrice(card, e.foil))}</small>
+              <small>${esc(deckLabel(e.deck_id))} · added ${new Date(e.added_at).toLocaleDateString()} · ${e.proxy ? "proxy, not counted" : money(store.unitPrice(card, e.foil))}</small>
             </div>
-            <label class="switch"><input type="checkbox" data-foil="${e.id}" ${e.foil ? "checked" : ""}><span class="track"></span>Foil</label>
+            <div class="copy-switches">
+              <label class="switch"><input type="checkbox" data-foil="${e.id}" ${e.foil ? "checked" : ""}><span class="track"></span>Foil</label>
+              <label class="switch"><input type="checkbox" data-proxy="${e.id}" ${e.proxy ? "checked" : ""}><span class="track"></span>Proxy</label>
+            </div>
             <button class="btn icon-only ghost danger" data-remove="${e.id}" aria-label="Remove this copy" title="Remove this copy">${icon("trash")}</button>
           </li>`,
         )
@@ -592,9 +597,10 @@ function renderDetail() {
 }
 
 $("#card-detail").addEventListener("change", (e) => {
-  const id = e.target.dataset.foil;
-  if (!id) return;
-  store.setFoil(id, e.target.checked);
+  const { foil, proxy } = e.target.dataset;
+  if (foil) store.setFoil(foil, e.target.checked);
+  else if (proxy) store.setProxy([proxy], e.target.checked);
+  else return;
   renderDetail();
   refreshLists();
 });
@@ -845,7 +851,7 @@ function renderCollection() {
   const unused = place === "unused";
   let { rows, totalCards, totalValue, typeCounts } = store.getCollection(unused ? "extras" : place, typeFilter);
   if (unused) {
-    rows = rows.filter((r) => store.isGem(r.card, r.foil));
+    rows = rows.filter((r) => !r.proxy && store.isGem(r.card, r.foil));
     totalCards = rows.reduce((n, r) => n + r.entryIds.length, 0);
     totalValue = rows.reduce((sum, r) => sum + (r.unitPrice ?? 0) * r.entryIds.length, 0);
   }
@@ -853,7 +859,8 @@ function renderCollection() {
   if (typeFilter !== "all" && !typeCounts[typeFilter]) typeFilter = "all";
   renderTypeChips(typeCounts);
   $("#cards-label").textContent = deck ? "Deck size" : unused ? "Unused gems" : "Cards";
-  $("#value-label").textContent = unused ? "Could sell for · TCGplayer" : "Value · TCGplayer";
+  const proxies = rows.filter((r) => r.proxy).reduce((n, r) => n + r.entryIds.length, 0);
+  $("#value-label").textContent = (unused ? "Could sell for · TCGplayer" : "Value · TCGplayer") + (proxies ? ` · ${proxies} prox${proxies === 1 ? "y" : "ies"} not counted` : "");
   $("#total-cards").textContent = deck ? `${store.deckSize(deck.id)} / 100` : totalCards;
   $("#total-value").textContent = money(totalValue);
 
@@ -879,6 +886,7 @@ function renderCollection() {
             ${r.entryIds.some((id) => store.getEntry(id)?.cut) ? `<span class="tag cut">${icon("swap")}Swap out</span>` : ""}
             ${place === "all" ? deckTag(r.deckId) : ""}
             ${r.foil ? `<span class="tag foil">${icon("sparkle")}Foil</span>` : ""}
+            ${r.proxy ? PROXY_TAG : ""}
             ${scryfall.bracketListsIfLoaded()?.gameChangers.has(r.card.name) ? `<span class="tag gc">Game Changer</span>` : ""}
             ${unused && r.card.edhrec_rank != null && r.card.edhrec_rank <= store.GEM_RANK ? `<span class="tag owned">#${r.card.edhrec_rank.toLocaleString()} in Commander</span>` : ""}
             ${unused ? fitsTag(r.card) : ""}
@@ -886,7 +894,7 @@ function renderCollection() {
             ${r.offIdentity ? `<span class="tag warn">${icon("alert")}Outside commander's colors</span>` : ""}
           </div>
         </div>
-        <div class="price">${money(r.unitPrice)}${r.entryIds.length > 1 ? `<small>${money((r.unitPrice ?? 0) * r.entryIds.length)}</small>` : ""}${icon("chevron", "chev-right")}</div>
+        <div class="price">${r.proxy ? `<span class="proxy-price">Proxy</span>` : money(r.unitPrice)}${!r.proxy && r.entryIds.length > 1 ? `<small>${money((r.unitPrice ?? 0) * r.entryIds.length)}</small>` : ""}${icon("chevron", "chev-right")}</div>
       </li>`,
         )
         .join("")
@@ -965,6 +973,13 @@ $("#refresh-prices").addEventListener("click", async (e) => {
 // ---------- Decks tab ----------
 let openDeckId = null;
 let deckTab = "upgrades";
+
+$("#deck-proxy").addEventListener("change", (e) => {
+  const deck = store.getDeck(openDeckId);
+  store.setDeckProxy(deck.id, e.target.checked);
+  toast(e.target.checked ? `${deck.name} is a proxy deck. Its cards don't count toward value.` : `${deck.name}'s cards count toward value again.`, e.target.checked ? "copy" : "check", 4000);
+  renderDeckPage();
+});
 const recState = { filter: "top", ownedOnly: false, shown: 25, sort: savedSort("mtg-rec-sort", "best") };
 const recDetails = new Map(); // Scryfall id -> full Scryfall card (image, price) for recommendations
 const edhrecCache = new Map(); // deck id -> its EDHREC recommendations
@@ -994,7 +1009,7 @@ function showDeckList() {
             <div class="tile-name">${esc(d.name)}</div>
             <div class="tile-cmdr">${lead ? esc(cmdrs.map((c) => c.card.name.split(",")[0]).join(" & ")) : "No commander yet"}</div>
             ${(() => { const r = store.deckRecord(d.id); return r.total ? `<div class="tile-record">${r.wins}W–${r.losses}L · ${pctText(r.rate)}</div>` : ""; })()}
-            <div class="tile-stats"><span>${store.deckSize(d.id)} / 100</span><span class="accent">${money(store.deckValue(d.id))}</span></div>
+            <div class="tile-stats"><span>${store.deckSize(d.id)} / 100</span><span class="accent">${d.proxy ? "Proxy deck" : money(store.deckValue(d.id))}</span></div>
           </div>
         </button>`;
       })
@@ -1047,10 +1062,11 @@ function renderDeckPage() {
       <div class="hero-cmdr">${icon("crown")}${lead ? esc(cmdrs.map((c) => c.card.name).join(" & ")) : "No commander yet"}</div>
       <div class="hero-stats">
         <div><strong>${store.deckSize(deck.id)} / 100</strong>cards</div>
-        <div><strong class="accent">${money(store.deckValue(deck.id))}</strong>value</div>
+        <div><strong class="accent">${money(store.deckValue(deck.id))}</strong>${deck.proxy ? "value · proxy deck" : "value"}</div>
         <div><strong>${money(wishCost)}</strong>wishlist</div>
       </div>
     </div>`;
+  $("#deck-proxy").checked = !!deck.proxy;
   $("#wish-count").textContent = wishlist.length || "";
   document.querySelectorAll(".segmented button").forEach((b) => b.classList.toggle("active", b.dataset.tab === deckTab));
   $("#deck-upgrades").hidden = deckTab !== "upgrades";

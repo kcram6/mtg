@@ -56,7 +56,7 @@ export function addCopy(scryfallCard, { foil = false, deckId = null } = {}) {
   const card = toCardRecord(scryfallCard);
   data.cards[card.scryfall_id] = card;
   const t = now();
-  const entry = { id: crypto.randomUUID(), scryfall_id: card.scryfall_id, foil, deck_id: deckId, added_at: t, updated_at: t };
+  const entry = { id: crypto.randomUUID(), scryfall_id: card.scryfall_id, foil, deck_id: deckId, added_at: t, updated_at: t, ...(getDeck(deckId)?.proxy && { proxy: true }) };
   data.inventory.push(entry);
   fulfillWishlist(deckId, card.name);
   save();
@@ -70,7 +70,7 @@ export function addCopies(items, deckId = null) {
   const entries = items.map(({ card: scryfallCard, foil = false }) => {
     const card = toCardRecord(scryfallCard);
     data.cards[card.scryfall_id] = card;
-    const entry = { id: crypto.randomUUID(), scryfall_id: card.scryfall_id, foil, deck_id: deckId, added_at: t, updated_at: t };
+    const entry = { id: crypto.randomUUID(), scryfall_id: card.scryfall_id, foil, deck_id: deckId, added_at: t, updated_at: t, ...(getDeck(deckId)?.proxy && { proxy: true }) };
     data.inventory.push(entry);
     return entry;
   });
@@ -107,6 +107,21 @@ export function changePrinting(inventoryIds, scryfallCard) {
 }
 
 export const setFoil = (inventoryId, foil) => updateEntries([inventoryId], { foil });
+
+// ---------- Proxies ----------
+// A proxy copy stays in decks and counts toward deck size, but is worth $0.
+export const setProxy = (inventoryIds, proxy) => updateEntries(inventoryIds, { proxy });
+
+// A proxy deck marks all its current cards as proxies, and cards added to it
+// later (scanned, searched, precon) start as proxies. Turning it off unmarks
+// the cards in the deck.
+export function setDeckProxy(deckId, proxy) {
+  Object.assign(getDeck(deckId), { proxy, updated_at: now() });
+  updateEntries(data.inventory.filter((e) => e.deck_id === deckId).map((e) => e.id), { proxy });
+}
+
+// What a copy is worth: its TCGplayer price, or 0 for a proxy.
+export const entryValue = (e) => (e.proxy ? 0 : unitPrice(data.cards[e.scryfall_id], e.foil) ?? 0);
 // Moving a copy clears its swap-out mark (the mark is about its old deck).
 export function moveCopies(inventoryIds, deckId) {
   for (const e of data.inventory) if (inventoryIds.includes(e.id)) fulfillWishlist(deckId, data.cards[e.scryfall_id].name);
@@ -260,7 +275,7 @@ function fulfillWishlist(deckId, name) {
 export const ownedCopies = (name) => data.inventory.filter((e) => sameName(data.cards[e.scryfall_id]?.name ?? "", name));
 
 export const deckValue = (deckId) =>
-  data.inventory.filter((e) => e.deck_id === deckId).reduce((sum, e) => sum + (unitPrice(data.cards[e.scryfall_id], e.foil) ?? 0), 0);
+  data.inventory.filter((e) => e.deck_id === deckId).reduce((sum, e) => sum + entryValue(e), 0);
 
 // Names of the cards that count toward the deck (commander included, tokens not).
 export const deckCardList = (deckId) =>
@@ -394,11 +409,12 @@ export function getCollection(place = "all", type = "all") {
     if (type !== "all" && t !== type) continue;
     const deckId = deckOf(e);
     const commander = commanderIds.has(e.id);
-    const key = `${e.scryfall_id}|${e.foil}|${deckId}|${commander}`;
+    const proxy = !!e.proxy;
+    const key = `${e.scryfall_id}|${e.foil}|${deckId}|${commander}|${proxy}`;
     if (!groups.has(key)) {
       const card = data.cards[e.scryfall_id];
       const offIdentity = t !== "Token" && outsideIdentity(card, identities.get(deckId));
-      groups.set(key, { card, foil: e.foil, deckId, commander, offIdentity, entryIds: [], unitPrice: unitPrice(card, e.foil) });
+      groups.set(key, { card, foil: e.foil, proxy, deckId, commander, offIdentity, entryIds: [], unitPrice: proxy ? 0 : unitPrice(card, e.foil) });
     }
     const group = groups.get(key);
     group.entryIds.push(e.id);

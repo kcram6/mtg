@@ -732,3 +732,11 @@ body.playing { overflow: hidden; }
 .precon-note .icon { flex-shrink: 0; width: 16px; height: 16px; }
 .precon-list ul { max-height: 40vh; overflow: auto; }
 .precon-actions { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
+
+/* Proxies: kept in decks, worth $0 */
+.tag.proxy { color: #fbbf77; border-color: rgba(251, 191, 119, 0.35); }
+.proxy-price { color: var(--faint); font-size: 13px; font-weight: 500; }
+.copy-switches { display: flex; flex-direction: column; gap: 6px; font-size: 13.5px; }
+.proxy-deck { display: flex; align-items: flex-start; margin: 2px 2px 12px; font-size: 14.5px; }
+.proxy-deck .track { flex-shrink: 0; margin-top: 2px; }
+.proxy-deck small { display: block; color: var(--muted); font-weight: 400; font-size: 12.5px; margin-top: 2px; }

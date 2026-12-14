@@ -71,6 +71,7 @@ Then open http://localhost:8000. The camera works on `localhost`. On a phone you
 - [x] Unused gems: valuable or popular cards in no deck, with sell value and which decks they fit
 - [x] Decklist import: paste a Moxfield/Archidekt/MTGO list; moves owned cards in and builds a buy list (TCGplayer Mass Entry)
 - [x] Precon decks: pick any official Commander precon (decklists from MTGJSON) and add all its cards as a new deck, or compare it with your collection
+- [x] Proxies: mark single copies or a whole deck as proxies; they stay in decks but are worth $0 in every total
 - [x] Life counter (Play tab): 2-4 players, commander damage, poison, commander tax, monarch, initiative; logs results to your decks
 - [x] Singleton check: flags duplicate cards in a deck (basic lands and "any number" cards excepted), with a one-tap fix
 - [x] Win/loss tracking per deck: quick logging, win rate vs. chance, last 10 results, game history with notes
