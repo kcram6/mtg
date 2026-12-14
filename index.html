@@ -13,6 +13,26 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/style.css">
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+  <script>
+    // Phones keep the app's files for a while. On each open, re-check every
+    // file with GitHub Pages (cheap when unchanged) and reload once if any
+    // changed, so new features show up right away.
+    window.addEventListener("load", async () => {
+      const files = ["./", "css/style.css", "js/app.js", "js/store.js", "js/github.js", "js/scryfall.js", "js/scanner.js", "js/recognize.js", "js/ocr.js", "js/ai.js", "js/edhrec.js", "js/bracket.js", "js/importer.js", "js/game.js", "js/precons.js"];
+      try {
+        const text = (url, cache) => fetch(url, { cache }).then((r) => (r.ok ? r.text() : null));
+        const changed = await Promise.all(files.map(async (f) => {
+          const before = await text(f, "force-cache");
+          const after = await text(f, "no-cache");
+          return before != null && after != null && before !== after;
+        }));
+        if (!changed.some(Boolean)) return sessionStorage.removeItem("mtg-updated");
+        if (sessionStorage.getItem("mtg-updated")) return; // reload at most once per session
+        sessionStorage.setItem("mtg-updated", "1");
+        location.reload();
+      } catch {}
+    });
+  </script>
   <script type="module" src="js/app.js"></script>
 </head>
 <body>

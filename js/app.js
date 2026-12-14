@@ -974,7 +974,7 @@ $("#refresh-prices").addEventListener("click", async (e) => {
 let openDeckId = null;
 let deckTab = "upgrades";
 
-$("#deck-proxy").addEventListener("change", (e) => {
+$("#deck-proxy")?.addEventListener("change", (e) => {
   const deck = store.getDeck(openDeckId);
   store.setDeckProxy(deck.id, e.target.checked);
   toast(e.target.checked ? `${deck.name} is a proxy deck. Its cards don't count toward value.` : `${deck.name}'s cards count toward value again.`, e.target.checked ? "copy" : "check", 4000);
@@ -1066,7 +1066,7 @@ function renderDeckPage() {
         <div><strong>${money(wishCost)}</strong>wishlist</div>
       </div>
     </div>`;
-  $("#deck-proxy").checked = !!deck.proxy;
+  if ($("#deck-proxy")) $("#deck-proxy").checked = !!deck.proxy;
   $("#wish-count").textContent = wishlist.length || "";
   document.querySelectorAll(".segmented button").forEach((b) => b.classList.toggle("active", b.dataset.tab === deckTab));
   $("#deck-upgrades").hidden = deckTab !== "upgrades";
@@ -1285,7 +1285,7 @@ async function openPrecons() {
     $("#precon-results").innerHTML = `<li class="muted" style="padding:12px">${esc(err.message)}</li>`;
   }
 }
-$("#precon-btn").addEventListener("click", openPrecons);
+$("#precon-btn")?.addEventListener("click", openPrecons);
 
 function renderPreconList() {
   const words = $("#precon-q").value.trim().toLowerCase().split(/\s+/).filter(Boolean);
@@ -1299,9 +1299,9 @@ function renderPreconList() {
         .join("")
     : `<li class="muted" style="padding:12px">No precons match</li>`;
 }
-$("#precon-q").addEventListener("input", renderPreconList);
+$("#precon-q")?.addEventListener("input", renderPreconList);
 
-$("#precon-results").addEventListener("click", async (e) => {
+$("#precon-results")?.addEventListener("click", async (e) => {
   const btn = e.target.closest("button[data-file]");
   if (!btn) return;
   $("#precon-step1").hidden = true;
@@ -1357,7 +1357,7 @@ function renderPrecon() {
     </div>`;
 }
 
-$("#precon-step2").addEventListener("click", (e) => {
+$("#precon-step2")?.addEventListener("click", (e) => {
   if (e.target.closest("[data-precon-back]")) {
     $("#precon-title").textContent = "Add a precon";
     $("#precon-step2").hidden = true;
